@@ -263,3 +263,31 @@ fn boundary_frames_and_preview_follow_the_active_theme() {
         );
     }
 }
+
+/// Dragging the inner blue line onto the right frame fits a wide table; the bottom frame still resizes it.
+#[test]
+fn drag_to_the_right_frame_fits_the_table_then_the_bottom_frame_extends_it() {
+    let mut h = fixture(false, 65);
+    h.state_mut().run("pageLayout.pageSetup", json!({"printArea":"A1:U10","rowBreaks":[],"colBreaks":[]})).unwrap();
+    h.run_steps(4);
+    let before = h.state_mut().run("file.printPreview", json!({})).unwrap();
+    assert!(before["pages"].as_u64().unwrap() > 1);
+    let first = RangeRef::parse(before["pageList"][0]["range"].as_str().unwrap()).unwrap();
+    let (from, split) = (point(&h, first.end.col + 1, 4), point(&h, 20, 4));
+    drag(&mut h, from, split, false);
+    assert_eq!(h.state_mut().run("file.printPreview", json!({})).unwrap()["pages"], 2);
+    let edge = point(&h, 21, 4);
+    drag(&mut h, split, edge, false);
+    assert_eq!(h.state_mut().run("file.printPreview", json!({})).unwrap()["pages"], 1);
+    let (from, to) = (point(&h, 4, 10), point(&h, 4, 30));
+    drag(&mut h, from, to, false);
+    let after = h.state_mut().run("file.printPreview", json!({})).unwrap();
+    assert_eq!(after["pageList"][0]["range"], "A1:U30");
+    assert_eq!(h.state_mut().run("file.print", json!({})).unwrap()["pages"], 1);
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(settings(&h).print_area, RangeRef::parse("A1:U10"));
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(h.state_mut().run("file.printPreview", json!({})).unwrap()["pages"], 2);
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(h.state_mut().run("file.printPreview", json!({})).unwrap(), before);
+}

@@ -70,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move Page Break",
             ["Page Layout", "Page Setup"],
             None,
-            "{sheet?, axis: row|column, from, to} — move a visible internal break before the given 1-based row/column. Reduces print scale when needed; moving outside the print area removes a manual break.",
+            "{sheet?, axis: row|column, from, to} — move a visible internal break before the given 1-based row/column. Dropping a break on the far edge fits through the last cell. Dragging a manual break beyond the area removes it.",
             has_doc,
             move_page_break
         ),
@@ -344,18 +344,25 @@ fn move_page_break(s: &mut Session, p: &Json) -> Result<Json> {
     };
     let manual = lay.manual_breaks && breaks.contains(&from);
     breaks.retain(|b| *b != from);
-    let inside = to > lo && to <= hi;
-    if !inside && !manual {
-        return Err(bad(CMD, "only a manual break can be removed outside the print area"));
-    }
-    let mut params = json!({"sheet": si});
-    if inside {
+    let frame = hi.saturating_add(1);
+    let fit_end = if to > lo && to <= hi {
         breaks.push(to);
         breaks.sort_unstable();
         breaks.dedup();
         if breaks.len() > 1026 {
             return Err(bad(CMD, "too many manual page breaks"));
         }
+        Some(to)
+    } else if to == frame || (!manual && to > frame) {
+        // The frame is the end of the band. Ignore any overshoot of an automatic break.
+        Some(frame)
+    } else if manual {
+        None // Dragging a stored break off the printed sheet removes it.
+    } else {
+        return Err(bad(CMD, "only a manual break can be removed before the print area"));
+    };
+    let mut params = json!({"sheet": si});
+    if let Some(to) = fit_end {
         // A surviving manual break crossed by the gesture starts the preceding page.
         let start = breaks.iter().copied().filter(|b| *b > start && *b < to).max().unwrap_or(start);
         // Prefix offsets avoid iterating over a possibly whole-sheet destination.
