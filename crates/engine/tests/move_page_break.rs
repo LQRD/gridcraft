@@ -120,10 +120,47 @@ fn hostile_destinations_are_atomic_and_manual_breaks_can_be_removed() {
         assert!(s.execute("pageLayout.movePageBreak", params).is_err());
         assert_eq!(serde_json::to_value(&s.doc().unwrap().wb.active().unwrap().print).unwrap(), before);
     }
-    s.execute("pageLayout.movePageBreak", json!({"axis":"row","from":12,"to":1})).unwrap();
-    assert_eq!(s.doc().unwrap().wb.active().unwrap().print.row_breaks, vec![24]);
+    for to in [1, 103] {
+        s.execute("pageLayout.movePageBreak", json!({"axis":"row","from":12,"to":to})).unwrap();
+        let print = &s.doc().unwrap().wb.active().unwrap().print;
+        assert_eq!(print.row_breaks, vec![24]);
+        assert_eq!(print.scale, 100);
+        s.execute("edit.undo", json!({})).unwrap();
+    }
     s.execute("pageLayout.pageSetup", json!({"printArea":"A1:D1048575","rowBreaks":[12]})).unwrap();
     let before = serde_json::to_value(&s.doc().unwrap().wb.active().unwrap().print).unwrap();
-    assert!(s.execute("pageLayout.movePageBreak", json!({"axis":"row","from":12,"to":1048575})).is_err());
-    assert_eq!(serde_json::to_value(&s.doc().unwrap().wb.active().unwrap().print).unwrap(), before);
+    // Neither an internal destination nor the trailing frame can fit this many rows at 10%.
+    for to in [1048575, 1048576] {
+        assert!(s.execute("pageLayout.movePageBreak", json!({"axis":"row","from":12,"to":to})).is_err());
+        assert_eq!(serde_json::to_value(&s.doc().unwrap().wb.active().unwrap().print).unwrap(), before);
+    }
+}
+
+/// The far edge (or the grey space beyond it) can absorb an automatic break on either axis.
+#[test]
+fn automatic_break_can_fit_the_remaining_print_area() {
+    for (axis, area, end) in [("row", "A1:D100", 100), ("column", "A1:Z5", 26)] {
+        let mut s = Session::new();
+        s.new_workbook();
+        s.execute("pageLayout.pageSetup", json!({"printArea":area})).unwrap();
+        let before = s.execute("file.printPreview", json!({})).unwrap();
+        assert!(before["pages"].as_u64().unwrap() > 1);
+        let first = layout_sheet(&s.doc().unwrap().wb, 0, &PrintOptions::default(), None).unwrap();
+        let bands = if axis == "row" { &first.row_bands } else { &first.col_bands };
+        let from = bands[0].1 + 2;
+        for to in [end + 1, end + 3] {
+            s.execute("pageLayout.movePageBreak", json!({"axis":axis,"from":from,"to":to})).unwrap();
+            let print = &s.doc().unwrap().wb.active().unwrap().print;
+            assert!(print.row_breaks.is_empty() && print.col_breaks.is_empty());
+            let preview = s.execute("file.printPreview", json!({})).unwrap();
+            assert_eq!(preview["pageList"][0]["range"], area);
+            assert_eq!(preview["pages"], 1);
+            assert_eq!(s.execute("file.print", json!({})).unwrap()["pages"], 1);
+            let bytes = gridcraft_xlsx::write_xlsx(&s.doc().unwrap().wb).unwrap();
+            let (reopened, _) = gridcraft_xlsx::read_xlsx(&bytes).unwrap();
+            assert_eq!(layout_sheet(&reopened, 0, &PrintOptions::default(), None).unwrap().pages.len(), 1);
+            s.execute("edit.undo", json!({})).unwrap();
+            assert_eq!(s.execute("file.printPreview", json!({})).unwrap(), before);
+        }
+    }
 }
