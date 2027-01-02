@@ -58,6 +58,7 @@ const MAX_CHART_PRIMS: usize = 4_000_000;
 #[cfg(test)]
 use layout::bands;
 pub(crate) use layout::split_bands;
+/// Print, PDF export and page setup expose one pagination and scaling contract.
 pub use layout::{PrintOptions, PrintScaling, SheetLayout, layout_sheet, layouts, page_break_bands, paper_size, print_range};
 use layout::{seg_size, segments};
 use objects::{PicCache, draw_objects};
@@ -80,7 +81,6 @@ pub(super) static PAPER_COMMAND_PARAMS: std::sync::LazyLock<PaperCommandParams> 
     }
 });
 
-/// Print, PDF export and page setup expose one pagination and scaling contract.
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
