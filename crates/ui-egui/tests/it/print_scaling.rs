@@ -36,7 +36,7 @@ fn app(jobs: Rc<RefCell<Vec<Vec<u8>>>>) -> SheetApp {
     app
 }
 
-/// Exercise the actual scaling ComboBox, including the selection click and its repaint.
+/// Exercise the actual scaling picker, including the selection click and its repaint.
 fn select(h: &mut crate::common::Harness, label: &str) {
     h.get_by_label("Print Scaling").click();
     h.run_steps(6);
